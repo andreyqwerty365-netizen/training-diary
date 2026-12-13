@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const cachePrefix = 'training-ab:' + scope.pathname + ':';
-const cacheName = cachePrefix + 'v4';
+const cacheName = cachePrefix + 'v5';
 const index = new URL('index.html', scope);
 const assets = new Set(['manifest.webmanifest', 'icon-192.png', 'icon-512.png'].map(file => new URL(file, scope).href));
 

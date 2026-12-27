@@ -227,3 +227,12 @@ main{padding-bottom:18px}
 #exerciseOptions button{display:block;width:100%;padding:13px 0;border-radius:0;border-top:1px solid var(--line);background:transparent;text-align:left;font-size:15px}
 #exerciseOptions button:active{color:var(--accent)}
 .history-exercise .sets .add-set{font-size:14px;color:var(--accent);background:transparent}
+
+.exercise-top,.history-skip{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.exercise-top:has(.skip-action){margin-block:-10px -4px}
+.skip-action{min-height:44px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;text-align:right;padding:5px 0 5px 6px;max-width:48%}
+.skip-action:focus-visible,.skip-action:hover{color:var(--accent)}
+.skip-note{font-size:14px;color:var(--accent);margin-top:12px}
+.exercise-tally.skipped{font:500 12px system-ui,sans-serif;white-space:normal;text-align:right}
+.history-skip .skip-action{color:var(--accent);max-width:65%}
+.history-skip{margin-bottom:-6px}

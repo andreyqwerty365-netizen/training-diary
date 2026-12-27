@@ -133,7 +133,7 @@ function parseWeight(value){
   return /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)?Number(text.replace(',','.')):NaN;
 }
 function validSet(s){return s&&typeof s.weight==='number'&&Number.isFinite(s.weight)&&s.weight>=0&&s.weight<=999&&Number.isInteger(s.reps)&&s.reps>=1&&s.reps<=100}
-function validSession(s){return s&&typeof s.id==='string'&&['A','B'].includes(s.type)&&Number.isFinite(Date.parse(s.start))&&(s.end==null||Number.isFinite(Date.parse(s.end)))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=20&&s.items.some(item=>!item.extra)&&s.items.every(i=>Object.hasOwn(EX,i.id)&&(i.extra===undefined||typeof i.extra==="boolean")&&Number.isInteger(i.target)&&i.target>=1&&i.target<=10&&Array.isArray(i.sets)&&i.sets.length<=(i.extra?10:30)&&i.sets.every(validSet))&&new Set(s.items.map(i=>i.id)).size===s.items.length}
+function validSession(s){return s&&typeof s.id==='string'&&['A','B'].includes(s.type)&&Number.isFinite(Date.parse(s.start))&&(s.end==null||Number.isFinite(Date.parse(s.end)))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=20&&s.items.some(item=>!item.extra)&&s.items.every(i=>Object.hasOwn(EX,i.id)&&(i.extra===undefined||typeof i.extra==="boolean")&&Number.isInteger(i.target)&&i.target>=1&&i.target<=10&&Array.isArray(i.sets)&&i.sets.length<=(i.extra?10:30)&&i.sets.every(validSet)&&(i.skipped==null||i.skipped===false||(i.skipped===true&&canSkip(i))))&&new Set(s.items.map(i=>i.id)).size===s.items.length}
 function validate(x){if(!x||x.version!==1||!Array.isArray(x.history)||!x.history.every(s=>validSession(s)&&s.end)||(x.active!==null&&!validSession(x.active)))throw Error('Неверный формат журнала');if(new Set(x.history.map(s=>s.id)).size!==x.history.length||x.history.some(s=>s.id===x.active?.id))throw Error('Повторяющиеся тренировки');return {version:1,history:x.history,active:x.active,rest:null,config:{leg:x.config?.leg==='hack'?'hack':'legpress',adapt:x.config?.adapt!==false,...(x.config?.vibrate===false?{vibrate:false}:{})}}}
 function readSnapshot(raw){
   if(raw===null)return fresh();
@@ -259,8 +259,15 @@ try{
   warn('Не удалось открыть локальный журнал. Его можно восстановить в разделе «История».');
 }
 function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('toast').hidden=true,2200)}
-function count(s){return s.items.reduce((a,i)=>a+i.sets.length,0)}function total(s){return s.items.reduce((a,i)=>a+(i.extra?i.sets.length:i.target),0)}
-function completed(s){return s.items.reduce((sum,i)=>sum+(i.extra?i.sets.length:Math.min(i.sets.length,i.target)),0)}
+function count(session) {
+  return session.items.reduce((sum,item) => sum + item.sets.length, 0);
+}
+function total(session) {
+  return session.items.reduce((sum,item) => sum + effectiveTarget(item), 0);
+}
+function completed(session) {
+  return session.items.reduce((sum,item) => sum + Math.min(item.sets.length, effectiveTarget(item)), 0);
+}
 
 function openWorkout(){
   workoutOpen=true;
@@ -450,7 +457,62 @@ function appendHistorySet(sessionId, id) {
   const target = {sessionId, history:true, id, index, append:true};
   showEditor(target, {weight:last?.weight ?? '', reps:last?.reps ?? EX[id].reps[0]});
 }
-function needsSet(item){return item.sets.length<item.target}
+function canSkip(item) {
+  return !item.extra && item.sets.length < item.target;
+}
+
+function skipButton(item, sessionId) {
+  if (!canSkip(item)) return '';
+  const history = sessionId !== undefined;
+  const source = history ? ` data-session="${esc(sessionId)}"` : '';
+  let label = history ? 'Отметить пропуск' : 'Пропустить';
+  if (item.sets.length) label = 'Пропустить остаток';
+  if (item.skipped) label = 'Отменить пропуск';
+  return `<button class="skip-action" data-act="skip" data-id="${item.id}"${source}
+    aria-label="${label} · ${esc(EX[item.id].name)}">${label}</button>`;
+}
+
+function tally(item) {
+  if (item.skipped) {
+    const status = item.sets.length ? item.sets.length + '/' + item.target + ' · пропуск' : 'Пропущено';
+    return `<span class="exercise-tally skipped">${status}</span>`;
+  }
+  return `<span class="exercise-tally" aria-label="${item.sets.length} из ${item.target} подходов">${item.sets.length}/${item.target}${needsSet(item)?'':' ✓'}</span>`;
+}
+
+function toggleSkip(button) {
+  if (!button.isConnected) return;
+  const {id, session:sessionId} = button.dataset;
+  const history = sessionId !== undefined;
+  const session = history ? db.history.find(entry => entry.id === sessionId) : db.active;
+  const item = session?.items.find(row => row.id === id);
+  if (!item || !canSkip(item)) return;
+  if (item.skipped) delete item.skipped;
+  else item.skipped = true;
+
+  if (history) {
+    openedSessions.add(sessionId);
+  } else {
+    lastSetWrite = null;
+    const next = item.skipped && nextExercise(session,item);
+    currentExercise = next?.id || item.id;
+  }
+  const saved = persist();
+  render();
+  if (history) {
+    const trigger = [...$('app').querySelectorAll('[data-act=skip]')].find(el =>
+      el.dataset.session === sessionId && el.dataset.id === id);
+    trigger?.focus({preventScroll:true});
+  } else {
+    rememberDraft();
+    focusExercise();
+  }
+  if (saved) {
+    const message = item.skipped ? (item.sets.length ? 'Остаток пропущен' : 'Пропущено') : 'Пропуск отменён';
+    toast(message + ' · ' + EX[id].name);
+  }
+}
+function needsSet(item){return !item.skipped && item.sets.length < item.target}
 function nextExercise(session,item){
   const index=session.items.indexOf(item)+1;
   return session.items.slice(index).find(needsSet)||session.items.slice(0,index).find(needsSet);
@@ -463,13 +525,16 @@ function exercise(item,session){
   const pending=needsSet(item);
   const values=pending?getDraft(item):null;
   return `<section class="exercise" id="ex-${id}" aria-labelledby="exercise-title">
-    <p class="exercise-position">${item.extra?'Дополнительно':`Упражнение ${index} из ${session.items.filter(row=>!row.extra).length}`} · ${sets.length}/${target}</p>
+    <div class="exercise-top">
+      <p class="exercise-position">${item.extra?'Дополнительно':`Упражнение ${index} из ${session.items.filter(row=>!row.extra).length}`} · ${sets.length}/${target}</p>
+      ${skipButton(item)}
+    </div>
     <h2 id="exercise-title" tabindex="-1">${esc(ex.name)}</h2>
     <p class="exercise-meta">${item.extra?'':target+' × '}${ex.reps.join('–')} · отдых ${ex.rest} с</p>
     ${previous.length?`<p class="exercise-meta previous">В прошлый раз ${previous.map((set,i)=>
       `<span class="${i===sets.length?'corresponding':''}">${fmt(set.weight)} × ${set.reps}</span>`).join('')}</p>`:''}
     ${sets.length?`<div class="sets"><span class="small">Записано</span>${sets.map((set,index)=>setButton(id,set,index)).join('')}</div>`:''}
-    ${pending?`${controls(id,'weight',values,ex.unit)}${controls(id,'reps',values,ex.unit)}
+    ${item.skipped?`<p class="skip-note">${sets.length?'Оставшиеся подходы пропущены':'Упражнение пропущено'}</p>`:pending?`${controls(id,'weight',values,ex.unit)}${controls(id,'reps',values,ex.unit)}
       <p class="small weight-hint" id="weightHint" data-id="${id}" role="status"></p>
       <label class="checkboxline technique-check"><input id="clean" type="checkbox" data-id="${id}" ${values.clean?'checked':''}>Техника под контролем</label>
       <p id="set-error" class="field-error" role="alert"></p>
@@ -483,10 +548,10 @@ function workout(session){
   const item=session.items.find(i=>i.id===currentExercise)||session.items.find(needsSet)||session.items.at(-1);
   const progress=completed(session);
   const goal=total(session);
-  const allDone=progress===goal&&!session.items.some(needsSet);
+  const allDone=goal>0&&progress===goal&&!session.items.some(needsSet);
   return `<div class="session-head">
     <div class="row"><h1 id="workout-title" tabindex="-1">Тренировка ${session.type}</h1><div class="session-count">${progress} / ${goal} <span>подходов</span></div></div>
-    <div class="progress" role="progressbar" aria-label="Запланированные подходы" aria-valuenow="${progress}" aria-valuemax="${goal}"><div style="width:${goal?progress/goal*100:0}%"></div></div>
+    <div class="progress" role="progressbar" aria-label="Запланированные подходы" aria-valuenow="${progress}" aria-valuemax="${goal || 1}"><div style="width:${goal?progress/goal*100:0}%"></div></div>
   </div>
   <div id="exercise-panel">${exercise(item,session)}</div>
   ${allDone?'<button class="primary finish" data-act="finish">Завершить тренировку</button>':''}
@@ -494,7 +559,7 @@ function workout(session){
     <h2 id="exercise-list-title">Все упражнения</h2>
     <ol>${session.items.map((exercise,i)=>`<li><button class="exercise-choice" data-act="choose-exercise" data-id="${exercise.id}" data-exercise-choice aria-controls="exercise-panel" aria-pressed="${item===exercise}">
       <span class="exercise-index" aria-hidden="true">${exercise.extra?'＋':String(i+1).padStart(2,'0')}</span>
-      <span>${esc(EX[exercise.id].name)}</span><span class="exercise-tally" aria-label="${exercise.sets.length} из ${exercise.target} подходов">${exercise.sets.length}/${exercise.target}${needsSet(exercise)?'':' ✓'}</span>
+      <span>${esc(EX[exercise.id].name)}</span>${tally(exercise)}
     </button></li>`).join('')}</ol>
     ${extraExerciseButton(session)}
   </section>
@@ -553,7 +618,11 @@ function historyEntry(session){
         ${item.sets.length?`<div class="sets">${item.sets.map((set,index)=>setButton(item.id,set,index,session.id)).join('')}
           ${item.extra&&item.sets.length<10?`<button class="set add-set" data-act="append-history" data-id="${item.id}" data-session="${esc(session.id)}" aria-label="Добавить подход · ${esc(EX[item.id].name)}">＋</button>`:''}
         </div>`:
-          '<p class="small tight">Нет записанных подходов</p>'}
+          (item.extra?'<p class="small tight">Нет записанных подходов</p>':'')}
+        ${canSkip(item)?`<div class="history-skip">
+          <span class="small">${item.skipped?(item.sets.length?'Остаток пропущен':'Пропущено'):`${item.sets.length} из ${item.target}`}</span>
+          ${skipButton(item,session.id)}
+        </div>`:''}
       </section>`).join('')}
       ${extraExerciseButton(session)}
       <button class="ghost danger history-delete" data-act="deleteSession" data-id="${esc(session.id)}">Удалить тренировку</button>
@@ -643,7 +712,7 @@ function render(){
 function focusExercise(){
   const title=$('exercise-title');
   title.focus({preventScroll:true});
-  title.scrollIntoView({block:'nearest'});
+  document.querySelector('.exercise-top').scrollIntoView({block:'nearest'});
 }
 function tick(){
   const timer=$('timer');
@@ -722,7 +791,7 @@ document.addEventListener('change',event=>{
     });
   }
 });
-const writeActions=new Set(['start','finish','save','more','addrest','stoprest','deleteSession','remove-extra']);
+const writeActions=new Set(['start','finish','save','more','addrest','stoprest','deleteSession','remove-extra','skip']);
 document.addEventListener('keydown',event=>{
   if(event.repeat&&event.key==='Enter'&&event.target.closest('[data-act=save]'))event.preventDefault();
 });
@@ -748,6 +817,7 @@ function handleAction(button){
   const {act,id,type,field,dir}=button.dataset;
   const item=getItem(id);
   switch(act){
+    case 'skip':toggleSkip(button);break;
     case 'add-exercise':openExercisePicker(button);break;
     case 'append-history':appendHistorySet(button.dataset.session,id);break;
     case 'remove-extra':removeEmptyExtra(item);break;
@@ -804,7 +874,7 @@ function handleAction(button){
       break;
     }
     case 'more':
-      if(item&&item.target<10){
+      if(item&&!item.skipped&&item.target<10){
         lastSetWrite=null;
         if(!item.extra)item.planned??=item.target;
         item.target++;

@@ -13,10 +13,15 @@ function limitFor(sets, previous, index) {
   return Math.min(prior?.weight ?? Infinity, first?.weight ?? Infinity);
 }
 
+// Skipping removes only the unfinished part of the exercise from the goal.
+function effectiveTarget(item) {
+  return item.skipped || item.extra ? item.sets.length : item.target;
+}
+
 function plannedSets(item) {
   if (item.extra) return 0;
   const planned = Number.isInteger(item.planned) && item.planned > 0 ? item.planned : item.target;
-  return Math.min(planned, item.target, EX[item.id].sets);
+  return Math.min(planned, effectiveTarget(item), EX[item.id].sets);
 }
 
 function credit(item, previous, index) {
@@ -107,7 +112,7 @@ function ratingPanel() {
         <strong>${Math.min(amount,goal)}/${goal}</strong>
       </div>`).join('')}
       <h2>Личный рейтинг</h2>
-      <p class="small">Лучшие тренировки по доле набранных баллов от возможных.</p>
+      <p class="small">Лучшие тренировки по доле набранных баллов от возможных. Пропущенные подходы исключены из расчёта.</p>
       ${top.map(({session,percent},i) => `<div class="row place"><span>${i+1}. ${session.type} · ${date(session.start)}</span><b>${percent}%</b></div>`).join('') || '<p class="small">Здесь появится первая тренировка с баллами.</p>'}
     </div>
   </details>`;

@@ -1,8 +1,14 @@
 // Results are derived from the journal, including after an edit or a restore.
-function previousSets(id) {
+function ratingSets(item) {
+  return item.sets.slice(0, plannedSets(item));
+}
+
+function previousSets(id, forRating = false) {
   for (const session of recentSessions()) {
     const item = session.items.find(row => row.id === id && row.sets.length);
-    if (item) return item.sets;
+    if (!item) continue;
+    const sets = forRating ? ratingSets(item) : item.sets;
+    if (sets.length) return sets;
   }
   return [];
 }
@@ -36,7 +42,7 @@ function credit(item, previous, index) {
 function encouragement(item) {
   const index = item.sets.length - 1;
   const last = item.sets[index];
-  const previous = previousSets(item.id);
+  const previous = previousSets(item.id, true);
   const result = credit(item, previous, index);
   if (!result.planned) return '';
   if (!result.steady) return 'Записано. Для балла за контроль вернись к прежнему весу.';
@@ -72,7 +78,9 @@ function personalRating() {
           if (set.reps === EX[item.id].reps[1]) precise++;
         }
       });
-      if (item.sets.length) previous.set(item.id, item.sets);
+      // Only rated sets establish the reference weight for a later workout.
+      const reference = ratingSets(item);
+      if (reference.length) previous.set(item.id, reference);
     }
     if (goal && inRange === goal) full++;
     planned += inRange;
@@ -112,7 +120,7 @@ function ratingPanel() {
         <strong>${Math.min(amount,goal)}/${goal}</strong>
       </div>`).join('')}
       <h2>Личный рейтинг</h2>
-      <p class="small">Лучшие тренировки по доле набранных баллов от возможных. Пропущенные подходы исключены из расчёта.</p>
+      <p class="small">Лучшие тренировки по доле набранных баллов от возможных. Пропуски и дополнительные подходы исключены из расчёта.</p>
       ${top.map(({session,percent},i) => `<div class="row place"><span>${i+1}. ${session.type} · ${date(session.start)}</span><b>${percent}%</b></div>`).join('') || '<p class="small">Здесь появится первая тренировка с баллами.</p>'}
     </div>
   </details>`;

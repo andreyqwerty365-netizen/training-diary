@@ -66,7 +66,7 @@ function updateHint() {
   if (!hint) return;
   const item = getItem(hint.dataset.id);
   const weight = parseWeight(getDraft(item).weight);
-  const limit = limitFor(item.sets, previousSets(item.id), item.sets.length);
+  const limit = limitFor(item.sets, previousSets(item.id, true), item.sets.length);
   if (item.sets.length >= plannedSets(item)) {
     hint.textContent = '';
     return;

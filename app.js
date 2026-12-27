@@ -90,7 +90,7 @@ function changed(item, field) {
 function step(button) {
   const {id, field, dir} = button.dataset;
   const editing = button.closest('#edit');
-  const item = editing ? editItem(editTarget) : getItem(id);
+  const item = editing ? editTarget : getItem(id);
   if (!item) return;
   const input = button.closest('.stepper').querySelector('input');
   const weight = field==='weight';
@@ -133,7 +133,7 @@ function parseWeight(value){
   return /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)?Number(text.replace(',','.')):NaN;
 }
 function validSet(s){return s&&typeof s.weight==='number'&&Number.isFinite(s.weight)&&s.weight>=0&&s.weight<=999&&Number.isInteger(s.reps)&&s.reps>=1&&s.reps<=100}
-function validSession(s){return s&&typeof s.id==='string'&&['A','B'].includes(s.type)&&Number.isFinite(Date.parse(s.start))&&(s.end==null||Number.isFinite(Date.parse(s.end)))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=20&&s.items.every(i=>Object.hasOwn(EX,i.id)&&Number.isInteger(i.target)&&i.target>=1&&i.target<=10&&Array.isArray(i.sets)&&i.sets.length<=30&&i.sets.every(validSet))&&new Set(s.items.map(i=>i.id)).size===s.items.length}
+function validSession(s){return s&&typeof s.id==='string'&&['A','B'].includes(s.type)&&Number.isFinite(Date.parse(s.start))&&(s.end==null||Number.isFinite(Date.parse(s.end)))&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=20&&s.items.some(item=>!item.extra)&&s.items.every(i=>Object.hasOwn(EX,i.id)&&(i.extra===undefined||typeof i.extra==="boolean")&&Number.isInteger(i.target)&&i.target>=1&&i.target<=10&&Array.isArray(i.sets)&&i.sets.length<=(i.extra?10:30)&&i.sets.every(validSet))&&new Set(s.items.map(i=>i.id)).size===s.items.length}
 function validate(x){if(!x||x.version!==1||!Array.isArray(x.history)||!x.history.every(s=>validSession(s)&&s.end)||(x.active!==null&&!validSession(x.active)))throw Error('Неверный формат журнала');if(new Set(x.history.map(s=>s.id)).size!==x.history.length||x.history.some(s=>s.id===x.active?.id))throw Error('Повторяющиеся тренировки');return {version:1,history:x.history,active:x.active,rest:null,config:{leg:x.config?.leg==='hack'?'hack':'legpress',adapt:x.config?.adapt!==false,...(x.config?.vibrate===false?{vibrate:false}:{})}}}
 function readSnapshot(raw){
   if(raw===null)return fresh();
@@ -169,7 +169,8 @@ function useSnapshot(raw){
     draft=Object.fromEntries(Object.entries(draft).filter(([id])=>
       sameValue(previous.active.items.find(item=>item.id===id),getItem(id))));
   }
-  if($('edit').open&&!sameValue(oldEdit,editItem(editTarget)?.sets[editTarget.index])){
+  if($('exercisePicker').open)$('exercisePicker').close();
+  if($('edit').open&&(editTarget.append||!sameValue(oldEdit,editItem(editTarget)?.sets[editTarget.index]))){
     $('edit').close();
     toast('Подход изменился в другой вкладке. Открой его снова.');
   }
@@ -258,8 +259,8 @@ try{
   warn('Не удалось открыть локальный журнал. Его можно восстановить в разделе «История».');
 }
 function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('toast').hidden=true,2200)}
-function count(s){return s.items.reduce((a,i)=>a+i.sets.length,0)}function total(s){return s.items.reduce((a,i)=>a+i.target,0)}
-function completed(s){return s.items.reduce((sum,i)=>sum+Math.min(i.sets.length,i.target),0)}
+function count(s){return s.items.reduce((a,i)=>a+i.sets.length,0)}function total(s){return s.items.reduce((a,i)=>a+(i.extra?i.sets.length:i.target),0)}
+function completed(s){return s.items.reduce((sum,i)=>sum+(i.extra?i.sets.length:Math.min(i.sets.length,i.target)),0)}
 
 function openWorkout(){
   workoutOpen=true;
@@ -301,6 +302,10 @@ function finish(){
     if(!confirm('Нет записанных подходов. Отменить тренировку?'))return;
   }else{
     if(completed(session)<total(session)&&!confirm('Не все подходы выполнены. Сохранить тренировку как есть?'))return;
+    session.items=session.items.filter(item=>!item.extra||item.sets.length);
+    for(const item of session.items){
+      if(item.extra)item.target=item.sets.length;
+    }
     session.end=new Date().toISOString();
     db.history.push(session);
   }
@@ -379,6 +384,72 @@ function viewTechnique(id,index){
   $('techViewer').showModal();
 }
 
+function extraExerciseButton(session) {
+  const available = Object.keys(EX).some(id => !session.items.some(item => item.id === id));
+  if (!available) return '';
+  const source = session === db.active ? '' : ` data-session="${esc(session.id)}"`;
+  return `<button class="add-exercise" data-act="add-exercise" aria-haspopup="dialog"${source}>
+    <span aria-hidden="true">＋</span> Добавить упражнение
+  </button>`;
+}
+
+function openExercisePicker(button) {
+  const historical = button.dataset.session !== undefined;
+  const session = historical ? db.history.find(entry => entry.id === button.dataset.session) : db.active;
+  if (!session) return;
+  const list = $('exerciseOptions');
+  list.replaceChildren();
+  for (const [id, exercise] of Object.entries(EX)) {
+    if (session.items.some(item => item.id === id)) continue;
+    const choice = document.createElement('button');
+    choice.type = 'button';
+    choice.textContent = exercise.name;
+    choice.dataset.id = id;
+    choice.onclick = () => {
+      $('exercisePicker').close();
+      if (historical) {
+        appendHistorySet(session.id, id);
+      } else {
+        writeJournal(() => {
+          if (db.active !== session || getItem(id)) return;
+          session.items.push({id, extra:true, target:1, sets:[]});
+          lastSetWrite = null;
+          currentExercise = id;
+          persist();
+          render();
+          rememberDraft();
+          focusExercise();
+        });
+      }
+    };
+    list.append(choice);
+  }
+  $('pickerContext').textContent = 'Тренировка ' + session.type + ' · ' + date(session.start);
+  $('exercisePicker').showModal();
+}
+
+function removeEmptyExtra(item) {
+  if (!item?.extra || item.sets.length) return;
+  db.active.items = db.active.items.filter(row => row !== item);
+  delete draft[item.id];
+  lastSetWrite = null;
+  currentExercise = null;
+  persist();
+  render();
+  rememberDraft();
+  focusExercise();
+}
+
+function appendHistorySet(sessionId, id) {
+  const session = db.history.find(entry => entry.id === sessionId);
+  if (!session || !Object.hasOwn(EX,id)) return;
+  const item = session.items.find(row => row.id === id);
+  if (item && (!item.extra || item.sets.length >= 10)) return;
+  const index = item?.sets.length || 0;
+  const last = item?.sets.at(-1);
+  const target = {sessionId, history:true, id, index, append:true};
+  showEditor(target, {weight:last?.weight ?? '', reps:last?.reps ?? EX[id].reps[0]});
+}
 function needsSet(item){return item.sets.length<item.target}
 function nextExercise(session,item){
   const index=session.items.indexOf(item)+1;
@@ -392,9 +463,9 @@ function exercise(item,session){
   const pending=needsSet(item);
   const values=pending?getDraft(item):null;
   return `<section class="exercise" id="ex-${id}" aria-labelledby="exercise-title">
-    <p class="exercise-position">Упражнение ${index} из ${session.items.length} · ${sets.length}/${target}</p>
+    <p class="exercise-position">${item.extra?'Дополнительно':`Упражнение ${index} из ${session.items.filter(row=>!row.extra).length}`} · ${sets.length}/${target}</p>
     <h2 id="exercise-title" tabindex="-1">${esc(ex.name)}</h2>
-    <p class="exercise-meta">${target} × ${ex.reps.join('–')} · отдых ${ex.rest} с</p>
+    <p class="exercise-meta">${item.extra?'':target+' × '}${ex.reps.join('–')} · отдых ${ex.rest} с</p>
     ${previous.length?`<p class="exercise-meta previous">В прошлый раз ${previous.map((set,i)=>
       `<span class="${i===sets.length?'corresponding':''}">${fmt(set.weight)} × ${set.reps}</span>`).join('')}</p>`:''}
     ${sets.length?`<div class="sets"><span class="small">Записано</span>${sets.map((set,index)=>setButton(id,set,index)).join('')}</div>`:''}
@@ -404,6 +475,7 @@ function exercise(item,session){
       <p id="set-error" class="field-error" role="alert"></p>
       <button class="primary" data-act="save" data-id="${id}">Записать подход ${sets.length+1}</button>`:
       (target<10?`<button class="ghost" data-act="more" data-id="${id}">Добавить подход</button>`:'')}
+    ${item.extra&&!sets.length?`<button class="extra-action" data-act="remove-extra" data-id="${id}">Убрать упражнение</button>`:''}
     ${tech(id)}
   </section>`;
 }
@@ -411,19 +483,20 @@ function workout(session){
   const item=session.items.find(i=>i.id===currentExercise)||session.items.find(needsSet)||session.items.at(-1);
   const progress=completed(session);
   const goal=total(session);
-  const allDone=progress===goal;
+  const allDone=progress===goal&&!session.items.some(needsSet);
   return `<div class="session-head">
     <div class="row"><h1 id="workout-title" tabindex="-1">Тренировка ${session.type}</h1><div class="session-count">${progress} / ${goal} <span>подходов</span></div></div>
-    <div class="progress" role="progressbar" aria-label="Запланированные подходы" aria-valuenow="${progress}" aria-valuemax="${goal}"><div style="width:${progress/goal*100}%"></div></div>
+    <div class="progress" role="progressbar" aria-label="Запланированные подходы" aria-valuenow="${progress}" aria-valuemax="${goal}"><div style="width:${goal?progress/goal*100:0}%"></div></div>
   </div>
   <div id="exercise-panel">${exercise(item,session)}</div>
   ${allDone?'<button class="primary finish" data-act="finish">Завершить тренировку</button>':''}
   <section class="exercise-list" aria-labelledby="exercise-list-title">
     <h2 id="exercise-list-title">Все упражнения</h2>
     <ol>${session.items.map((exercise,i)=>`<li><button class="exercise-choice" data-act="choose-exercise" data-id="${exercise.id}" data-exercise-choice aria-controls="exercise-panel" aria-pressed="${item===exercise}">
-      <span class="exercise-index" aria-hidden="true">${String(i+1).padStart(2,'0')}</span>
+      <span class="exercise-index" aria-hidden="true">${exercise.extra?'＋':String(i+1).padStart(2,'0')}</span>
       <span>${esc(EX[exercise.id].name)}</span><span class="exercise-tally" aria-label="${exercise.sets.length} из ${exercise.target} подходов">${exercise.sets.length}/${exercise.target}${needsSet(exercise)?'':' ✓'}</span>
     </button></li>`).join('')}</ol>
+    ${extraExerciseButton(session)}
   </section>
   ${allDone?'':'<button class="ghost finish" data-act="finish">Завершить тренировку</button>'}`;
 }
@@ -476,10 +549,13 @@ function historyEntry(session){
     <div class="history-workout">
       <time class="small" datetime="${esc(session.start)}">${new Date(session.start).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</time>
       ${session.items.map(item=>`<section class="history-exercise">
-        <div class="row"><h2>${esc(EX[item.id].name)}</h2><span class="small">${esc(EX[item.id].unit)}</span></div>
-        ${item.sets.length?`<div class="sets">${item.sets.map((set,index)=>setButton(item.id,set,index,session.id)).join('')}</div>`:
+        <div class="row"><h2>${item.extra?'＋ ':''}${esc(EX[item.id].name)}</h2><span class="small">${esc(EX[item.id].unit)}</span></div>
+        ${item.sets.length?`<div class="sets">${item.sets.map((set,index)=>setButton(item.id,set,index,session.id)).join('')}
+          ${item.extra&&item.sets.length<10?`<button class="set add-set" data-act="append-history" data-id="${item.id}" data-session="${esc(session.id)}" aria-label="Добавить подход · ${esc(EX[item.id].name)}">＋</button>`:''}
+        </div>`:
           '<p class="small tight">Нет записанных подходов</p>'}
       </section>`).join('')}
+      ${extraExerciseButton(session)}
       <button class="ghost danger history-delete" data-act="deleteSession" data-id="${esc(session.id)}">Удалить тренировку</button>
     </div>
   </details>`;
@@ -646,7 +722,7 @@ document.addEventListener('change',event=>{
     });
   }
 });
-const writeActions=new Set(['start','finish','save','more','addrest','stoprest','deleteSession']);
+const writeActions=new Set(['start','finish','save','more','addrest','stoprest','deleteSession','remove-extra']);
 document.addEventListener('keydown',event=>{
   if(event.repeat&&event.key==='Enter'&&event.target.closest('[data-act=save]'))event.preventDefault();
 });
@@ -672,6 +748,9 @@ function handleAction(button){
   const {act,id,type,field,dir}=button.dataset;
   const item=getItem(id);
   switch(act){
+    case 'add-exercise':openExercisePicker(button);break;
+    case 'append-history':appendHistorySet(button.dataset.session,id);break;
+    case 'remove-extra':removeEmptyExtra(item);break;
     case 'start':start(type);break;
     case 'finish':finish();break;
     case 'pick-workout':
@@ -680,7 +759,7 @@ function handleAction(button){
       document.querySelector('[data-act=pick-workout][aria-pressed=true]').focus();
       break;
     case 'choose-exercise':
-      if(item){currentExercise=id;render();rememberDraft();focusExercise();}
+      if(item){lastSetWrite=null;currentExercise=id;render();rememberDraft();focusExercise();}
       break;
     case 'edit-step':
     case 'step':step(button);break;
@@ -705,7 +784,7 @@ function handleAction(button){
       item.sets.push(set);
       db.rest={until:Date.now()+EX[id].rest*1000};
       const saved=persist();
-      const next=saved&&!needsSet(item)?nextExercise(db.active,item):null;
+      const next=saved&&!item.extra&&!needsSet(item)?nextExercise(db.active,item):null;
       if(next)currentExercise=next.id;
       if(!currentExercise)currentExercise=id;
       render();
@@ -715,13 +794,19 @@ function handleAction(button){
         if(praise)toast(praise);
       }
       if(next)focusExercise();
-      else if(saved)document.querySelector(needsSet(item)?'[data-act=save]':'[data-act=finish]')?.focus();
+      else if(saved){
+        let action='finish';
+        if(needsSet(item))action='save';
+        else if(item.extra&&item.target<10)action='more';
+        document.querySelector('[data-act='+action+']')?.focus();
+      }
       if(saved)$('announcement').textContent='Записано подходов: '+count(db.active)+'.';
       break;
     }
     case 'more':
       if(item&&item.target<10){
-        item.planned??=item.target;
+        lastSetWrite=null;
+        if(!item.extra)item.planned??=item.target;
         item.target++;
         persist();
         render();
@@ -771,7 +856,12 @@ function openEditor(button){
   const target={id,index:Number(index),history:historical,sessionId:historical?session:db.active?.id};
   const set=editItem(target)?.sets[target.index];
   if(!set)return;
-  if(historical)openedSessions.add(session);
+  showEditor(target,set);
+}
+function showEditor(target,set){
+  const {id,history:historical,sessionId}=target;
+  if(historical)openedSessions.add(sessionId);
+  $('editTitle').textContent=target.append?'Добавить подход':'Изменить подход';
   editTarget=target;
   $('editContext').textContent=EX[id].name+' · подход '+(target.index+1);
   $('editWeightLabel').textContent='Вес · '+EX[id].unit;
@@ -781,7 +871,7 @@ function openEditor(button){
   fields.reps.value=set.reps;
   fields.clean.checked=set.clean===true;
   fields.reps.setCustomValidity('');
-  $('editDelete').hidden=historical;
+  $('editDelete').hidden=target.append||Boolean(historical&&!editItem(target)?.extra);
   $('edit').showModal();
 }
 $('editCancel').onclick=()=>$('edit').close();
@@ -795,8 +885,8 @@ $('editForm').onsubmit=event=>{
 };
 function saveEditor(target,fields){
   if(!$('edit').open||editTarget!==target)return;
-  const item=editItem(target);
-  if(!item?.sets[target.index])return;
+  let item=editItem(target);
+  if(!target.append&&!item?.sets[target.index])return;
   const set={weight:parseWeight(fields.weight.value),reps:Number(fields.reps.value)};
   if(fields.clean.checked)set.clean=true;
   if(!validSet(set)){
@@ -804,7 +894,18 @@ function saveEditor(target,fields){
     fields.weight.reportValidity();
     return;
   }
-  item.sets[target.index]=set;
+  if(target.append){
+    const session=db.history.find(entry=>entry.id===target.sessionId);
+    if(!session || target.index>=10 || (item && !item.extra) || (item?.sets.length??0)!==target.index)return;
+    if(!item){
+      item={id:target.id,extra:true,target:1,sets:[]};
+      session.items.push(item);
+    }
+    item.sets.push(set);
+    item.target=item.sets.length;
+  }else{
+    item.sets[target.index]=set;
+  }
   if(!target.history){
     refreshSuggestion(item);
     lastSetWrite=null;
@@ -817,13 +918,24 @@ function saveEditor(target,fields){
     button.dataset.id===target.id && Number(button.dataset.index)===target.index &&
     button.dataset.session===(target.history?target.sessionId:undefined));
   trigger?.focus({preventScroll:true});
-  if(saved&&target.history)toast('Подход обновлён');
+  if(saved&&target.history)toast(target.append?'Подход добавлен':'Подход обновлён');
 }
 $('editDelete').onclick=()=>writeJournal(()=>{
   const target=editTarget;
   const item=editItem(target);
-  if(!item?.sets[target.index]||target.history||!confirm('Удалить этот подход?'))return;
+  if(!$('edit').open||!item?.sets[target.index]||target.append||(target.history&&!item.extra)||!confirm('Удалить этот подход?'))return;
   item.sets.splice(target.index,1);
+  if(target.history){
+    const session=db.history.find(entry=>entry.id===target.sessionId);
+    if(item.sets.length)item.target=item.sets.length;
+    else session.items=session.items.filter(row=>row!==item);
+    const saved=persist();
+    $('edit').close();
+    render();
+    if(saved)toast('Подход удалён');
+    return;
+  }
+  if(item.extra)item.target=Math.max(1,item.sets.length);
   refreshSuggestion(item);
   lastSetWrite=null;
   persist();

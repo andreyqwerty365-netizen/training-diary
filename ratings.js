@@ -14,6 +14,7 @@ function limitFor(sets, previous, index) {
 }
 
 function plannedSets(item) {
+  if (item.extra) return 0;
   const planned = Number.isInteger(item.planned) && item.planned > 0 ? item.planned : item.target;
   return Math.min(planned, item.target, EX[item.id].sets);
 }
@@ -71,7 +72,7 @@ function personalRating() {
     if (goal && inRange === goal) full++;
     planned += inRange;
     points += score;
-    results.push({session, score, percent: Math.round(score * 100 / (2 * goal))});
+    results.push({session, score, percent: goal ? Math.round(score * 100 / (2 * goal)) : 0});
   }
   const medals = [
     ['В ритме', 'Подходы по плану', planned, 10],

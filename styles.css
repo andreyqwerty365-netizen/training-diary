@@ -139,7 +139,7 @@ dialog::backdrop{background:#0009}
 .history-exercise h2{font-size:15px}
 .history-exercise .row > span{width:min(34%,110px);flex-shrink:0;text-align:right;font-size:12px}
 .history-exercise .sets{margin:6px 0 0}
-.history-exercise .set::after{content:'✎';margin-left:7px;color:var(--muted);font-size:13px}
+.history-exercise .set[data-act=edit]::after{content:'✎';margin-left:7px;color:var(--muted);font-size:13px}
 .history-delete{margin-top:12px;padding:8px 12px;font-size:13px;min-height:44px}
 .data-dialog header{margin-bottom:10px}
 .data-dialog .ghost{min-height:44px;padding:6px 12px}
@@ -216,3 +216,14 @@ main{padding-bottom:18px}
 .place{font-size:14px;padding-block:5px}
 .backup-note{margin-bottom:10px}
 @media(max-height:460px){.timer{margin:0 auto}.tabbar{padding-block:1px env(safe-area-inset-bottom)}.tabbar button{display:flex;align-items:center}}
+
+.add-exercise,.extra-action{display:block;width:100%;padding:10px 0;background:transparent;color:var(--accent);text-align:left;font-size:14px}
+.add-exercise span{margin-right:5px;font-size:18px;vertical-align:middle}
+.extra-action{width:auto;color:var(--muted);font-size:13px;min-height:44px}
+#exercisePicker{padding:14px 16px;max-height:88dvh}
+#exercisePicker h2{font-size:18px}
+#exercisePicker .ghost{padding:6px 9px;font-size:14px;min-height:44px}
+#pickerContext{margin:4px 0 12px}
+#exerciseOptions button{display:block;width:100%;padding:13px 0;border-radius:0;border-top:1px solid var(--line);background:transparent;text-align:left;font-size:15px}
+#exerciseOptions button:active{color:var(--accent)}
+.history-exercise .sets .add-set{font-size:14px;color:var(--accent);background:transparent}

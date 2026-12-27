@@ -11,6 +11,14 @@
   <div class="row"><h2 id="techViewTitle"></h2><form method="dialog"><button class="ghost">Закрыть</button></form></div>
   <figure><img id="techViewImage" alt=""><figcaption class="tech-view-caption" id="techViewCaption"></figcaption></figure>
 </dialog>
+<dialog id="exercisePicker" aria-labelledby="pickerTitle">
+  <div class="row">
+    <h2 id="pickerTitle">Добавить упражнение</h2>
+    <form method="dialog"><button class="ghost">Отмена</button></form>
+  </div>
+  <p id="pickerContext" class="small"></p>
+  <div id="exerciseOptions"></div>
+</dialog>
 <dialog id="edit" aria-labelledby="editTitle"><form id="editForm"><h2 id="editTitle">Изменить подход</h2><p id="editContext" class="small tight"></p><div class="editlabel">
   <label for="edit-weight" id="editWeightLabel">Вес</label>
   <div class="stepper">

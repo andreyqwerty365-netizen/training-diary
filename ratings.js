@@ -65,7 +65,7 @@ function personalRating() {
   const results = [];
   let points = 0, clean = 0, planned = 0, full = 0, precise = 0;
   for (const session of recentSessions().reverse()) {
-    let score = 0, goal = 0, inRange = 0;
+    let score = 0, goal = 0, inRange = 0, completedPlannedSets = 0;
     for (const item of session.items) {
       const prior = previous.get(item.id) || [];
       goal += plannedSets(item);
@@ -80,12 +80,13 @@ function personalRating() {
       });
       // Only rated sets establish the reference weight for a later workout.
       const reference = ratingSets(item);
+      completedPlannedSets += reference.length;
       if (reference.length) previous.set(item.id, reference);
     }
     if (goal && inRange === goal) full++;
     planned += inRange;
     points += score;
-    results.push({session, score, percent: goal ? Math.round(score * 100 / (2 * goal)) : 0});
+    results.push({session, score, completedPlannedSets, percent: goal ? Math.round(score * 100 / (2 * goal)) : 0});
   }
   const medals = [
     ['В ритме', 'Подходы по плану', planned, 10],
@@ -104,7 +105,7 @@ function personalRating() {
 function ratingPanel() {
   const {medals, points, title, next, base, results} = personalRating();
   const wins = medals.filter(([, , n, goal]) => n >= goal).length;
-  const top = results.reverse().filter(row => row.score).sort((a,b) => b.percent - a.percent).slice(0,3);
+  const top = results.reverse().filter(row => row.score > 0 && row.completedPlannedSets >= 2).sort((a,b) => b.percent - a.percent).slice(0,3);
   return `<details class="rating" id="rating" ${ratingOpen ? 'open' : ''}>
     <summary><span class="rank-star" aria-hidden="true">★</span>
       <span><b>${title} · ${points} б.</b><small>Мои награды · ${wins} из ${medals.length}</small></span>
@@ -120,8 +121,8 @@ function ratingPanel() {
         <strong>${Math.min(amount,goal)}/${goal}</strong>
       </div>`).join('')}
       <h2>Личный рейтинг</h2>
-      <p class="small">Лучшие тренировки по доле набранных баллов от возможных. Пропуски и дополнительные подходы исключены из расчёта.</p>
-      ${top.map(({session,percent},i) => `<div class="row place"><span>${i+1}. ${session.type} · ${date(session.start)}</span><b>${percent}%</b></div>`).join('') || '<p class="small">Здесь появится первая тренировка с баллами.</p>'}
+      <p class="small">В топ попадают тренировки с баллами и хотя бы двумя выполненными плановыми подходами. Пропуски и дополнительные подходы исключены из расчёта процента.</p>
+      ${top.map(({session,percent},i) => `<div class="row place"><span>${i+1}. ${session.type} · ${date(session.start)}</span><b>${percent}%</b></div>`).join('') || '<p class="small">Здесь появится первая тренировка с баллами и двумя или более плановыми подходами.</p>'}
     </div>
   </details>`;
 }
